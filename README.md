@@ -8,7 +8,7 @@ Zero-Trust Edge Gateway & Reverse Proxy in pure **NC (`.nc`)**. Default port `:7
 
 | Feature | Implementation |
 |---|---|
-| Compile-time Connection Safety | `linear struct ConnLease` — every admitted request must call `aegis_release_lease` |
+| Compile-time Connection Safety | `linear struct ConnLease`: every admitted request must call `aegis_release_lease` |
 | Pure Policy Core (`uses []`) | WAF path traversal / CRLF sanitizer, constant-time Bearer auth (`ct_eq`), security headers |
 | Resilience | Per-IP rate limiter + per-upstream Circuit Breaker (trips on 3 consecutive 5xx) |
 | Control-Plane Guard | Hard policy deny preventing public routing to `veil` (`:7434`) |
