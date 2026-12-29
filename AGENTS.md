@@ -11,7 +11,7 @@ Aegis `0.2.0` is a gateway policy engine, admission controller, and audit WAL wr
 - `src/engine.nc`: WAL replay/append (`<dir>/wal.aegis`), route matching, admission control, rate limiter, circuit breaker, lease lifecycle, and Prometheus metrics text.
 - `src/aql.nc`: AegisQL command runner (`ROUTE ADD`, `ROUTE MATCH`, `STATS`, `VERIFY`).
 - `src/server.nc`: HTTP/1.1 request parsing, response security headers, endpoint dispatch, and TCP listener loop.
-- `src/main.nc`: CLI entry point and 3 unit tests.
+- `src/main.nc`: CLI entry point and 4 unit tests.
 
 ## Commands
 

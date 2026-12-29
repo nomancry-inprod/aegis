@@ -21,7 +21,7 @@ pub fn waf_is_safe_header_val(val: str) -> bool {
 }
 
 pub fn policy_verify_bearer(auth_header: str, expected_token: str) -> bool {
-    if str_len(expected_token) == 0 { return true }
+    if str_len(expected_token) == 0 { return false }
     if !str_starts_with(auth_header, "Bearer ") { return false }
     return ct_eq(str_slice(auth_header, 7, str_len(auth_header)), expected_token)
 }

@@ -142,6 +142,23 @@ pub fn aegis_match_route(g: AegisGateway, path: str) -> str {
     return best_up
 }
 
+pub fn aegis_match_prefix(g: AegisGateway, path: str) -> str {
+    let mut best_prefix: str = ""
+    let total: i64 = str_len(g.route_prefixes_nl)
+    let mut pos: i64 = 0
+    while pos < total {
+        let nl: i64 = find_char(g.route_prefixes_nl, "\n", pos)
+        let mut end: i64 = total
+        if nl >= 0 { end = nl }
+        let pref: str = str_slice(g.route_prefixes_nl, pos, end)
+        if str_len(pref) > 0 && str_starts_with(path, pref) && str_len(pref) > str_len(best_prefix) {
+            best_prefix = pref
+        }
+        if nl < 0 { pos = total } else { pos = nl + 1 }
+    }
+    return best_prefix
+}
+
 pub fn aegis_admit(g_in: AegisGateway, client_ip: str, raw_path: str, auth_header: str, expected_token: str) -> AdmissionOutcome
     uses [FS.Write, Clock]
 {
@@ -169,7 +186,8 @@ pub fn aegis_admit(g_in: AegisGateway, client_ip: str, raw_path: str, auth_heade
         cnt = 0
         g.ip_window_ms.set(client_ip, now)
     }
-    let limit: i64 = g.route_rps.get(raw_path).unwrap_or(100)
+    let pref: str = aegis_match_prefix(g, raw_path)
+    let limit: i64 = g.route_rps.get(pref).unwrap_or(100)
     if cnt >= limit {
         g.rate_limited_total = g.rate_limited_total + 1
         return AdmissionOutcome { gw: g, allowed: false, status: 429, upstream: up, lease_id: "", reason: "rate_limited" }
