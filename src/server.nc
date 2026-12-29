@@ -4,6 +4,7 @@ import types
 import merkle
 import policy
 import engine
+import nc_reflex
 import aql
 
 pub struct HttpDispatchResult {
@@ -73,6 +74,12 @@ pub fn aegis_http_dispatch(g_in: AegisGateway, raw_req: str, auth_token: str) ->
         }
         return HttpDispatchResult { gw: g_in, response: http_resp_sec(200, "text/plain; version=0.0.4", aegis_metrics_prom(g_in)) }
     }
+    if str_eq(raw_path, "/reflex/inspect") && str_eq(method, "POST") {
+        if !policy_verify_bearer(auth, auth_token) {
+            return HttpDispatchResult { gw: g_in, response: http_resp_sec(401, "application/json", "{\"ok\":false,\"error\":\"unauthorized\"}") }
+        }
+        return HttpDispatchResult { gw: g_in, response: http_resp_sec(200, "application/json", aegis_reflex_inspect_json(body)) }
+    }
     if str_eq(raw_path, "/admin/cmd") && str_eq(method, "POST") {
         if !policy_verify_bearer(auth, auth_token) {
             return HttpDispatchResult { gw: g_in, response: http_resp_sec(401, "application/json", "{\"ok\":false,\"error\":\"unauthorized\"}") }
@@ -95,6 +102,19 @@ pub fn aegis_http_dispatch(g_in: AegisGateway, raw_req: str, auth_token: str) ->
         }
         Err(e) => return HttpDispatchResult { gw: adm.gw, response: http_resp_sec(500, "application/json", str_concat("{\"ok\":false,\"error\":", str_concat(json_quote(e), "}"))) },
     }
+}
+
+
+pub fn aegis_reflex_inspect_json(payload: str) -> str {
+    let trimmed: str = str_trim(payload)
+    let n: i64 = str_len(trimmed)
+    let ent: f64 = shannon_entropy_bits(trimmed)
+    let high_ent: bool = n >= 16 && ent >= 3.8
+    let sh: str = simhash32_bits(trimmed)
+    let s1: str = str_concat("{\"ok\":true,\"len\":", i64_to_str(n))
+    let s2: str = str_concat(s1, str_concat(",\"entropy_bits\":", f64_to_str(ent)))
+    let s3: str = str_concat(s2, str_concat(",\"high_entropy\":", json_encode_bool(high_ent)))
+    return str_concat(s3, str_concat(",\"simhash\":", str_concat(json_quote(sh), "}")))
 }
 
 pub fn aegis_serve(g_in: AegisGateway, host: str, port: i64, max_reqs: i64, timeout_ms: i64, auth_token: str) -> res[i64, str]
