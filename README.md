@@ -1,4 +1,4 @@
-# nomancry-inprod/aegis
+# nomancry-inprod/ncp-gateway
 
 Zero-Trust Edge Gateway & Reverse Proxy in pure **NC (`.nc`)**. Default port `:7435`.
 

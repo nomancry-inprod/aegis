@@ -1,5 +1,5 @@
 [package]
-name = "aegis"
+name = "ncp-gateway"
 version = "0.2.0"
 entry = "src/main.nc"
 

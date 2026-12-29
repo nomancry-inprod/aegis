@@ -1,6 +1,6 @@
 # Contributing
 
-Contributions to `nomancry-inprod/aegis` are welcome under the Apache License, Version 2.0 (`LICENSE`).
+Contributions to `nomancry-inprod/ncp-gateway` are welcome under the Apache License, Version 2.0 (`LICENSE`).
 
 ## Local verification
 
