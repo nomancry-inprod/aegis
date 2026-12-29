@@ -1,3 +1,7 @@
+<p align="center">
+  <img src="assets/brand/logo-y2k.png" width="280" alt="ncp-gateway logo">
+</p>
+
 # nomancry-inprod/ncp-gateway
 
 Zero-Trust Edge Gateway & Reverse Proxy in pure **NC (`.nc`)**. Default port `:7435`.
