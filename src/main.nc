@@ -89,3 +89,15 @@ pub fn test_aegis_hmac_edge_proof() uses [Clock] {
     assert(policy_verify_edge_proof(k, "acme", "/db/query", ts, sig))
     assert(!policy_verify_edge_proof(k, "other", "/db/query", ts, sig))
 }
+
+pub fn test_aegis_nc_reflex_entropy_inspect() uses [FS.Read, FS.Write, Clock] {
+    let dir: str = str_concat("/tmp/aegis_reflex_", i64_to_str(clock_now_ns()))
+    let g: AegisGateway = aegis_open(dir).unwrap_or(aegis_empty(dir))
+    let r_low: HttpDispatchResult = aegis_http_dispatch(g, "POST /reflex/inspect HTTP/1.1\r\nAuthorization: Bearer tok\r\n\r\naaaaaaaaaaaaaaaa", "tok")
+    assert(str_contains(r_low.response, "200 OK"))
+    assert(str_contains(r_low.response, "\"high_entropy\":false"))
+    let r_high: HttpDispatchResult = aegis_http_dispatch(g, "POST /reflex/inspect HTTP/1.1\r\nAuthorization: Bearer tok\r\n\r\naB3$xK9!qW2@mZ7#pL5^", "tok")
+    assert(str_contains(r_high.response, "200 OK"))
+    assert(str_contains(r_high.response, "\"high_entropy\":true"))
+    assert(str_contains(r_high.response, "\"simhash\":"))
+}
