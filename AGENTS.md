@@ -1,4 +1,4 @@
-# Agents guide for nomancry-inprod/aegis
+# Agents guide for nomancry-inprod/ncp-gateway
 
 Aegis `0.2.0` is a gateway policy engine, admission controller, and audit WAL written in pure NC (`.nc`). Manifest: `nc.toml`. Entry point: `src/main.nc`. License: Apache-2.0 (`LICENSE`).
 

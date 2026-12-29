@@ -8,7 +8,7 @@
 
 ## Reporting a vulnerability
 
-Open a private GitHub Security Advisory on `nomancry-inprod/aegis`. Do not post exploit payloads, tokens, or `wal.aegis` files in public issues.
+Open a private GitHub Security Advisory on `nomancry-inprod/ncp-gateway`. Do not post exploit payloads, tokens, or `wal.aegis` files in public issues.
 
 ## Security model and limits
 
