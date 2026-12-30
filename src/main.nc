@@ -9,7 +9,7 @@ import server
 
 pub fn print_usage() uses [IO] {
     print("Aegis v0.2.0 — Zero-Trust Edge Gateway & Reverse Proxy (Pure NC)")
-    print("Commands: init | exec --q <AegisQL> | stats | verify | metrics | serve --dir <path> [--port 7435] [--auth-token <tok>]")
+    print("Commands: init | exec --q <AegisQL> | stats | verify | metrics | serve --dir <path> [--port 7435] [--auth-token <tok>] [--trust-client-ip]")
 }
 
 pub fn main() -> i64
@@ -44,7 +44,7 @@ pub fn main() -> i64
             }
             if str_eq(cmd, "metrics") { print(aegis_metrics_prom(g)) return 0 }
             if str_eq(cmd, "serve") {
-                let sr: res[i64, str] = aegis_serve(g, "127.0.0.1", port, 0, 5000, auth)
+                let sr: res[i64, str] = aegis_serve(g, "127.0.0.1", port, 0, 5000, auth, cli_has_flag("--trust-client-ip"))
                 match sr { Ok(_) => return 0, Err(e) => { print(e) return 1 }, }
             }
         }
@@ -72,12 +72,12 @@ pub fn test_aegis_linear_conn_lease_and_circuit_breaker() uses [FS.Read, FS.Writ
 pub fn test_aegis_waf_rate_limit_and_aql_admin() uses [FS.Read, FS.Write, Clock] {
     let dir: str = str_concat("/tmp/aegis2_t2_", i64_to_str(clock_now_ns()))
     let mut g: AegisGateway = aegis_open(dir).unwrap_or(aegis_empty(dir))
-    let r1: HttpDispatchResult = aegis_http_dispatch(g, "POST /admin/cmd HTTP/1.1\r\nAuthorization: Bearer tok\r\n\r\nROUTE ADD /api 127.0.0.1:7433 2", "tok")
+    let r1: HttpDispatchResult = aegis_http_dispatch(g, "POST /admin/cmd HTTP/1.1\r\nAuthorization: Bearer tok\r\n\r\nROUTE ADD /api 127.0.0.1:7433 2", "tok", false)
     g = r1.gw
     assert(str_contains(r1.response, "200 OK"))
-    let deny_veil: HttpDispatchResult = aegis_http_dispatch(g, "POST /admin/cmd HTTP/1.1\r\nAuthorization: Bearer tok\r\n\r\nROUTE ADD /kms 127.0.0.1:7434 10", "tok")
+    let deny_veil: HttpDispatchResult = aegis_http_dispatch(g, "POST /admin/cmd HTTP/1.1\r\nAuthorization: Bearer tok\r\n\r\nROUTE ADD /kms 127.0.0.1:7434 10", "tok", false)
     assert(str_contains(deny_veil.response, "403 Forbidden"))
-    let bad: HttpDispatchResult = aegis_http_dispatch(g, "GET /api/../../etc/passwd HTTP/1.1\r\nAuthorization: Bearer tok\r\n\r\n", "tok")
+    let bad: HttpDispatchResult = aegis_http_dispatch(g, "GET /api/../../etc/passwd HTTP/1.1\r\nAuthorization: Bearer tok\r\n\r\n", "tok", false)
     assert(str_contains(bad.response, "400 Bad Request"))
 }
 
@@ -93,11 +93,114 @@ pub fn test_aegis_hmac_edge_proof() uses [Clock] {
 pub fn test_aegis_nc_reflex_entropy_inspect() uses [FS.Read, FS.Write, Clock] {
     let dir: str = str_concat("/tmp/aegis_reflex_", i64_to_str(clock_now_ns()))
     let g: AegisGateway = aegis_open(dir).unwrap_or(aegis_empty(dir))
-    let r_low: HttpDispatchResult = aegis_http_dispatch(g, "POST /reflex/inspect HTTP/1.1\r\nAuthorization: Bearer tok\r\n\r\naaaaaaaaaaaaaaaa", "tok")
+    let r_low: HttpDispatchResult = aegis_http_dispatch(g, "POST /reflex/inspect HTTP/1.1\r\nAuthorization: Bearer tok\r\n\r\naaaaaaaaaaaaaaaa", "tok", false)
     assert(str_contains(r_low.response, "200 OK"))
     assert(str_contains(r_low.response, "\"high_entropy\":false"))
-    let r_high: HttpDispatchResult = aegis_http_dispatch(g, "POST /reflex/inspect HTTP/1.1\r\nAuthorization: Bearer tok\r\n\r\naB3$xK9!qW2@mZ7#pL5^", "tok")
+    let r_high: HttpDispatchResult = aegis_http_dispatch(g, "POST /reflex/inspect HTTP/1.1\r\nAuthorization: Bearer tok\r\n\r\naB3$xK9!qW2@mZ7#pL5^", "tok", false)
     assert(str_contains(r_high.response, "200 OK"))
     assert(str_contains(r_high.response, "\"high_entropy\":true"))
     assert(str_contains(r_high.response, "\"simhash\":"))
+}
+
+fn admin_req(cmd: str) -> str {
+    return str_concat("POST /admin/cmd HTTP/1.1\r\nAuthorization: Bearer tok\r\n\r\n", cmd)
+}
+
+fn count_allowed_with_rotating_ip(g_in: AegisGateway, path: str, trust_client_ip: bool) -> i64
+    uses [FS.Read, FS.Write, Clock]
+{
+    let mut g: AegisGateway = g_in
+    let mut allowed: i64 = 0
+    let mut i: i64 = 0
+    while i < 5 {
+        let req: str = str_join(["GET ", path, " HTTP/1.1\r\nAuthorization: Bearer tok\r\nX-Client-IP: 10.0.0.", i64_to_str(i), "\r\n\r\n"], "")
+        let r: HttpDispatchResult = aegis_http_dispatch(g, req, "tok", trust_client_ip)
+        g = r.gw
+        if str_contains(r.response, "200 OK") { allowed = allowed + 1 }
+        i = i + 1
+    }
+    return allowed
+}
+
+pub fn test_aegis_rejected_route_does_not_corrupt_wal() uses [FS.Read, FS.Write, Clock] {
+    let dir: str = str_concat("/tmp/aegis2_t5_", i64_to_str(clock_now_ns()))
+    let mut g: AegisGateway = aegis_open(dir).unwrap_or(aegis_empty(dir))
+    g = aegis_add_route(g, "/db", "127.0.0.1:7432", 50).unwrap_or(g)
+    let r: HttpDispatchResult = aegis_http_dispatch(g, admin_req("ROUTE ADD /a|b 127.0.0.1:9 5"), "tok", false)
+    assert(str_contains(r.response, "400 Bad Request"))
+    assert(aegis_add_route(g, "/a\nb", "127.0.0.1:9", 5).is_err())
+    assert(aegis_append(g, "ACCESS", "a|b", "200").is_err())
+    assert(aegis_append(g, "ACCESS", "up", "200\n1").is_err())
+    let reopened: AegisGateway = aegis_open(dir).unwrap_or(aegis_empty(dir))
+    assert(reopened.seq == 1)
+    assert(reopened.route_count == 1)
+}
+
+pub fn test_aegis_upstream_validation_and_vault_guard() uses [FS.Read, FS.Write, Clock] {
+    assert(policy_upstream_port("127.0.0.1:17434") == 17434)
+    assert(policy_upstream_port("127.0.0.1:07434") == 7434)
+    assert(policy_upstream_port("127.0.0.1") == -1)
+    assert(policy_upstream_port(":80") == -1)
+    assert(policy_upstream_port("127.0.0.1:0") == -1)
+    assert(policy_upstream_port("127.0.0.1:65536") == -1)
+    assert(policy_upstream_port("127.0.0.1:80x") == -1)
+    assert(policy_upstream_port("http://127.0.0.1:80") == -1)
+    let dir: str = str_concat("/tmp/aegis2_t6_", i64_to_str(clock_now_ns()))
+    let g: AegisGateway = aegis_open(dir).unwrap_or(aegis_empty(dir))
+    assert(aegis_add_route(g, "/v", "127.0.0.1:07434", 5).is_err())
+    assert(aegis_add_route(g, "/ok", "127.0.0.1:17434", 5).is_ok())
+}
+
+pub fn test_aegis_waf_percent_encoding() {
+    assert(!waf_is_safe_path("/db/%2E%2e/x"))
+    assert(!waf_is_safe_path("/db/%252e%252e/x"))
+    assert(!waf_is_safe_path("/db/%2525252fx"))
+    assert(!waf_is_safe_path("/db/%0D%0Ax"))
+    assert(!waf_is_safe_path("/db/%0d%0A"))
+    assert(!waf_is_safe_path("/db/%5c"))
+    assert(!waf_is_safe_path("/db/%5C"))
+    assert(!waf_is_safe_path("/db/%00"))
+    assert(!waf_is_safe_path("/db/%zz"))
+    assert(!waf_is_safe_path("/db/%2"))
+    assert(waf_is_safe_path("/db/a%20b"))
+    assert(waf_is_safe_path("/db/100%25"))
+    assert(waf_is_safe_path("/db/%E0%B8%81"))
+}
+
+pub fn test_aegis_prefix_matches_whole_segments() uses [FS.Read, FS.Write, Clock] {
+    let dir: str = str_concat("/tmp/aegis2_t8_", i64_to_str(clock_now_ns()))
+    let mut g: AegisGateway = aegis_open(dir).unwrap_or(aegis_empty(dir))
+    g = aegis_add_route(g, "/db", "127.0.0.1:1001", 50).unwrap_or(g)
+    g = aegis_add_route(g, "/db/hot", "127.0.0.1:1002", 50).unwrap_or(g)
+    g = aegis_add_route(g, "/kv/", "127.0.0.1:1003", 50).unwrap_or(g)
+    assert_str_eq(aegis_match_route(g, "/db"), "127.0.0.1:1001")
+    assert_str_eq(aegis_match_route(g, "/db/q"), "127.0.0.1:1001")
+    assert_str_eq(aegis_match_route(g, "/db/hot/q"), "127.0.0.1:1002")
+    assert_str_eq(aegis_match_route(g, "/kv/greeting"), "127.0.0.1:1003")
+    assert_str_eq(aegis_match_route(g, "/dbadmin"), "")
+}
+
+pub fn test_aegis_headers_are_case_insensitive() uses [FS.Read, FS.Write, Clock] {
+    let dir: str = str_concat("/tmp/aegis2_t9_", i64_to_str(clock_now_ns()))
+    let g: AegisGateway = aegis_open(dir).unwrap_or(aegis_empty(dir))
+    let ok: HttpDispatchResult = aegis_http_dispatch(g, "GET /metrics HTTP/1.1\r\nauthorization: Bearer tok\r\n\r\n", "tok", false)
+    assert(str_contains(ok.response, "200 OK"))
+    let in_body: HttpDispatchResult = aegis_http_dispatch(g, "GET /metrics HTTP/1.1\r\n\r\nAuthorization: Bearer tok\r\n", "tok", false)
+    assert(str_contains(in_body.response, "401 Unauthorized"))
+}
+
+pub fn test_aegis_rate_limit_ignores_untrusted_client_ip() uses [FS.Read, FS.Write, Clock] {
+    let dir: str = str_concat("/tmp/aegis2_t10_", i64_to_str(clock_now_ns()))
+    let mut g: AegisGateway = aegis_open(dir).unwrap_or(aegis_empty(dir))
+    g = aegis_add_route(g, "/a", "127.0.0.1:1001", 2).unwrap_or(g)
+    g = aegis_add_route(g, "/b", "127.0.0.1:1002", 2).unwrap_or(g)
+    g = aegis_add_route(g, "/c", "127.0.0.1:1003", 2).unwrap_or(g)
+    assert(count_allowed_with_rotating_ip(g, "/a", false) == 2)
+    let after_a: AegisGateway = aegis_open(dir).unwrap_or(aegis_empty(dir))
+    assert(count_allowed_with_rotating_ip(after_a, "/c", true) == 5)
+    let mut fresh: AegisGateway = aegis_open(dir).unwrap_or(aegis_empty(dir))
+    fresh = aegis_admit(fresh, "direct", "/a", "Bearer tok", "tok").gw
+    fresh = aegis_admit(fresh, "direct", "/a", "Bearer tok", "tok").gw
+    assert(aegis_admit(fresh, "direct", "/a", "Bearer tok", "tok").status == 429)
+    assert(aegis_admit(fresh, "direct", "/b", "Bearer tok", "tok").allowed)
 }

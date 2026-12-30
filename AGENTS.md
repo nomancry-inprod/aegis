@@ -4,14 +4,14 @@ Aegis `0.2.0` is a gateway policy engine, admission controller, and audit WAL wr
 
 ## Repository layout
 
-- `nc.toml`: package metadata (`name = "aegis"`, `version = "0.2.0"`, `entry = "src/main.nc"`) and capability policy (`allow = ["IO", "FS.Read", "FS.Write", "Clock", "CLI", "Net.Listen"]`, `deny = ["Proc", "Net.Http", "Net.Https", "FFI"]`, `allow_hosts = ["127.0.0.1", "localhost"]`).
+- `nc.toml`: package metadata (`name = "ncp-gateway"`, `version = "0.2.0"`, `entry = "src/main.nc"`) and capability policy (`allow = ["IO", "FS.Read", "FS.Write", "Clock", "CLI", "Net.Listen"]`, `deny = ["Proc", "Net.Http", "Net.Https", "FFI"]`, `allow_hosts = ["127.0.0.1", "localhost"]`).
 - `src/types.nc`: `linear struct ConnLease`, `GatewayStats`, `VerifyResult`, `AdmissionOutcome`, `AegisGateway`.
 - `src/policy.nc`: pure policy functions (`uses []`).
 - `src/merkle.nc`: BLAKE2b-256 WAL frame hashing (`AEGIS1|` prefix) and encoding.
 - `src/engine.nc`: WAL replay/append (`<dir>/wal.aegis`), route matching, admission control, rate limiter, circuit breaker, lease lifecycle, and Prometheus metrics text.
 - `src/aql.nc`: AegisQL command runner (`ROUTE ADD`, `ROUTE MATCH`, `STATS`, `VERIFY`).
 - `src/server.nc`: HTTP/1.1 request parsing, response security headers, endpoint dispatch, and TCP listener loop.
-- `src/main.nc`: CLI entry point and 4 unit tests.
+- `src/main.nc`: CLI entry point and unit tests.
 
 ## Commands
 
@@ -19,7 +19,7 @@ Aegis `0.2.0` is a gateway policy engine, admission controller, and audit WAL wr
 nc check --manifest nc.toml
 nc test src/main.nc
 nc build --release src/main.nc
-./aegis serve --dir ./aegis_data --port 7435 --auth-token "$AEGIS_TOKEN"
+./ncp-gateway serve --dir ./aegis_data --port 7435 --auth-token "$AEGIS_TOKEN"
 ```
 
 ## Rules
