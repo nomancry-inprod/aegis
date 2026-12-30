@@ -38,27 +38,14 @@ pub fn http_resp_sec(status: i64, content_type: str, body: str) -> str {
     return str_concat(r, body)
 }
 
-pub fn http_extract_header(raw_req: str, header_name: str) -> str {
-    let prefix: str = str_concat(header_name, ":")
-    let plen: i64 = str_len(prefix)
-    let n: i64 = str_len(raw_req)
-    let mut pos: i64 = 0
-    while pos < n {
-        let eol: i64 = find_char(raw_req, "\n", pos)
-        let mut end: i64 = n
-        if eol >= 0 { end = eol }
-        let line: str = str_trim(str_slice(raw_req, pos, end))
-        if str_len(line) == 0 { return "" }
-        if str_len(line) >= plen && str_eq(str_slice(line, 0, plen), prefix) {
-            return str_trim(str_slice(line, plen, str_len(line)))
-        }
-        if eol < 0 { return "" }
-        pos = eol + 1
-    }
-    return ""
+// NC exposes no peer address, so X-Client-IP is the only per-client identity. Any client
+// can forge it: without a trusted proxy in front, all callers share one bucket.
+pub fn aegis_client_id(raw_req: str, trust_client_ip: bool) -> str {
+    if !trust_client_ip { return "direct" }
+    return http_parse_header(raw_req, "X-Client-IP").unwrap_or("direct")
 }
 
-pub fn aegis_http_dispatch(g_in: AegisGateway, raw_req: str, auth_token: str) -> HttpDispatchResult
+pub fn aegis_http_dispatch(g_in: AegisGateway, raw_req: str, auth_token: str, trust_client_ip: bool) -> HttpDispatchResult
     uses [FS.Read, FS.Write, Clock]
 {
     let method: str = http_parse_method(raw_req)
@@ -67,7 +54,7 @@ pub fn aegis_http_dispatch(g_in: AegisGateway, raw_req: str, auth_token: str) ->
     if str_eq(raw_path, "/health") {
         return HttpDispatchResult { gw: g_in, response: http_resp_sec(200, "application/json", "{\"ok\":true,\"engine\":\"aegis\",\"version\":\"0.2.0\"}") }
     }
-    let auth: str = http_extract_header(raw_req, "Authorization")
+    let auth: str = http_parse_header(raw_req, "Authorization").unwrap_or("")
     if str_eq(raw_path, "/metrics") {
         if !policy_verify_bearer(auth, auth_token) {
             return HttpDispatchResult { gw: g_in, response: http_resp_sec(401, "application/json", "{\"ok\":false,\"error\":\"unauthorized\"}") }
@@ -87,7 +74,7 @@ pub fn aegis_http_dispatch(g_in: AegisGateway, raw_req: str, auth_token: str) ->
         let ar: AqlResult = aegis_exec_aql(g_in, body)
         return HttpDispatchResult { gw: ar.gw, response: http_resp_sec(ar.status, "application/json", ar.body_json) }
     }
-    let ip: str = http_extract_header(raw_req, "X-Client-IP")
+    let ip: str = aegis_client_id(raw_req, trust_client_ip)
     let adm: AdmissionOutcome = aegis_admit(g_in, ip, raw_path, auth, auth_token)
     if !adm.allowed {
         let j: str = str_concat("{\"ok\":false,\"reason\":", str_concat(json_quote(adm.reason), "}"))
@@ -117,7 +104,7 @@ pub fn aegis_reflex_inspect_json(payload: str) -> str {
     return str_concat(s3, str_concat(",\"simhash\":", str_concat(json_quote(sh), "}")))
 }
 
-pub fn aegis_serve(g_in: AegisGateway, host: str, port: i64, max_reqs: i64, timeout_ms: i64, auth_token: str) -> res[i64, str]
+pub fn aegis_serve(g_in: AegisGateway, host: str, port: i64, max_reqs: i64, timeout_ms: i64, auth_token: str, trust_client_ip: bool) -> res[i64, str]
     uses [IO, FS.Read, FS.Write, Clock, Net.Listen]
 {
     let mut g: AegisGateway = g_in
@@ -133,7 +120,7 @@ pub fn aegis_serve(g_in: AegisGateway, host: str, port: i64, max_reqs: i64, time
             let _rc: i64 = http_set_sock_timeouts(cli_fd, timeout_ms, timeout_ms)
             let raw_req: str = reactor_recv_nb(cli_fd, 65536)
             if str_len(raw_req) > 0 {
-                let disp: HttpDispatchResult = aegis_http_dispatch(g, raw_req, auth_token)
+                let disp: HttpDispatchResult = aegis_http_dispatch(g, raw_req, auth_token, trust_client_ip)
                 g = disp.gw
                 let _wr: res[i64, str] = tcp_write_all_timeout(cli_fd, disp.response, timeout_ms)
                 served = served + 1

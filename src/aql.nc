@@ -41,7 +41,7 @@ pub fn aegis_exec_aql(g_in: AegisGateway, query: str) -> AqlResult
             let ar: res[AegisGateway, str] = aegis_add_route(g_in, pref, up, rps)
             match ar {
                 Ok(ng) => return AqlResult { gw: ng, ok: true, status: 200, body_json: str_concat("{\"ok\":true,\"prefix\":", str_concat(json_quote(pref), str_concat(",\"upstream\":", str_concat(json_quote(up), "}")))) },
-                Err(e) => return AqlResult { gw: g_in, ok: false, status: 403, body_json: str_concat("{\"ok\":false,\"error\":", str_concat(json_quote(e), "}")) },
+                Err(e) => return AqlResult { gw: g_in, ok: false, status: if str_starts_with(e, "policy deny") { 403 } else { 400 }, body_json: str_concat("{\"ok\":false,\"error\":", str_concat(json_quote(e), "}")) },
             }
         }
         if str_eq(sub, "MATCH") {

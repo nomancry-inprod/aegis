@@ -103,9 +103,17 @@ pub fn aegis_open(dir: str) -> res[AegisGateway, str]
     return Ok(g)
 }
 
+fn aegis_wal_field_ok(s: str) -> bool {
+    return !str_contains(s, "|") && !str_contains(s, "\n") && !str_contains(s, "\r")
+}
+
 pub fn aegis_append(g_in: AegisGateway, op: str, key: str, val: str) -> res[AegisGateway, str]
     uses [FS.Write, Clock]
 {
+    // A frame that cannot be parsed back would make the gateway unable to reopen its WAL.
+    if !aegis_wal_field_ok(op) || !aegis_wal_field_ok(key) || str_contains(val, "\n") || str_contains(val, "\r") {
+        return Err("invalid WAL field: contains a frame delimiter")
+    }
     let line: str = aegis_encode_wal_line(g_in.seq + 1, clock_now_ms(), op, key, val, g_in.last_hash)
     let ap: res[i64, str] = fs_append(g_in.wal_path, line)
     match ap {
@@ -117,29 +125,17 @@ pub fn aegis_append(g_in: AegisGateway, op: str, key: str, val: str) -> res[Aegi
 pub fn aegis_add_route(g_in: AegisGateway, prefix: str, upstream: str, rps: i64) -> res[AegisGateway, str]
     uses [FS.Write, Clock]
 {
-    if str_contains(upstream, "7434") {
+    if !policy_valid_route_prefix(prefix) { return Err("invalid route prefix") }
+    let port: i64 = policy_upstream_port(upstream)
+    if port < 0 { return Err("invalid upstream: expected host:port") }
+    if port == 7434 {
         return Err("policy deny: veil (:7434) control plane cannot be exposed via public ingress")
     }
     return aegis_append(g_in, "ROUTE", prefix, str_concat(upstream, str_concat("@", i64_to_str(rps))))
 }
 
 pub fn aegis_match_route(g: AegisGateway, path: str) -> str {
-    let mut best_prefix: str = ""
-    let mut best_up: str = ""
-    let total: i64 = str_len(g.route_prefixes_nl)
-    let mut pos: i64 = 0
-    while pos < total {
-        let nl: i64 = find_char(g.route_prefixes_nl, "\n", pos)
-        let mut end: i64 = total
-        if nl >= 0 { end = nl }
-        let pref: str = str_slice(g.route_prefixes_nl, pos, end)
-        if str_len(pref) > 0 && str_starts_with(path, pref) && str_len(pref) > str_len(best_prefix) {
-            best_prefix = pref
-            best_up = g.routes.get(pref).unwrap_or("")
-        }
-        if nl < 0 { pos = total } else { pos = nl + 1 }
-    }
-    return best_up
+    return g.routes.get(aegis_match_prefix(g, path)).unwrap_or("")
 }
 
 pub fn aegis_match_prefix(g: AegisGateway, path: str) -> str {
@@ -151,7 +147,7 @@ pub fn aegis_match_prefix(g: AegisGateway, path: str) -> str {
         let mut end: i64 = total
         if nl >= 0 { end = nl }
         let pref: str = str_slice(g.route_prefixes_nl, pos, end)
-        if str_len(pref) > 0 && str_starts_with(path, pref) && str_len(pref) > str_len(best_prefix) {
+        if policy_prefix_matches(path, pref) && str_len(pref) > str_len(best_prefix) {
             best_prefix = pref
         }
         if nl < 0 { pos = total } else { pos = nl + 1 }
@@ -180,19 +176,21 @@ pub fn aegis_admit(g_in: AegisGateway, client_ip: str, raw_path: str, auth_heade
         g.circuit_open_total = g.circuit_open_total + 1
         return AdmissionOutcome { gw: g, allowed: false, status: 503, upstream: up, lease_id: "", reason: "circuit_open" }
     }
-    let win_start: i64 = g.ip_window_ms.get(client_ip).unwrap_or(0)
-    let mut cnt: i64 = g.ip_counts.get(client_ip).unwrap_or(0)
+    // Limits are per route, so each client needs a separate counter for each route.
+    let pref: str = aegis_match_prefix(g, raw_path)
+    let bucket: str = str_concat(pref, str_concat("|", client_ip))
+    let win_start: i64 = g.ip_window_ms.get(bucket).unwrap_or(0)
+    let mut cnt: i64 = g.ip_counts.get(bucket).unwrap_or(0)
     if now - win_start > 1000 {
         cnt = 0
-        g.ip_window_ms.set(client_ip, now)
+        g.ip_window_ms.set(bucket, now)
     }
-    let pref: str = aegis_match_prefix(g, raw_path)
     let limit: i64 = g.route_rps.get(pref).unwrap_or(100)
     if cnt >= limit {
         g.rate_limited_total = g.rate_limited_total + 1
         return AdmissionOutcome { gw: g, allowed: false, status: 429, upstream: up, lease_id: "", reason: "rate_limited" }
     }
-    g.ip_counts.set(client_ip, cnt + 1)
+    g.ip_counts.set(bucket, cnt + 1)
     g.active_conns = g.active_conns + 1
     g.admitted_total = g.admitted_total + 1
     let lid: str = str_concat("conn_", str_slice(aegis_blake2b_hex(str_concat(client_ip, i64_to_str(now + g.admitted_total))), 0, 16))
