@@ -3,6 +3,13 @@ mod types
 // Compile-time linear connection/request lease: every admitted edge request
 // MUST be released via `aegis_release_lease` so circuit breakers, rate limits,
 // and audit logs stay consistent without connection leaks.
+// Compile-time Validated Type (Nomancry v4.1+) for TCP listen ports (0 = ephemeral, 1..=65535 = explicit).
+pub type ListenPort = i64 where self >= 0 && self <= 65535
+
+pub fn parse_listen_port(raw: str) -> res[ListenPort, str] {
+    return ListenPort.parse(untrusted(raw))
+}
+
 pub linear struct ConnLease {
     token: str,
 }
