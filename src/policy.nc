@@ -63,7 +63,9 @@ pub fn policy_valid_route_prefix(prefix: str) -> bool {
 }
 
 // Returns the port of a "host:port" upstream, or -1 when the upstream is malformed.
-pub fn policy_upstream_port(upstream: str) -> i64 {
+pub fn policy_upstream_port(upstream: str) -> i64
+    post (out) => out == -1 || (out >= 1 && out <= 65535)
+{
     let sep: i64 = find_char(upstream, ":", 0)
     if sep <= 0 || has_reserved_char(upstream) { return -1 }
     if str_contains(upstream, "/") || str_contains(upstream, "@") { return -1 }
@@ -90,7 +92,9 @@ pub fn waf_is_safe_header_val(val: str) -> bool {
     return true
 }
 
-pub fn policy_verify_bearer(auth_header: str, expected_token: str) -> bool {
+pub fn policy_verify_bearer(auth_header: str, expected_token: str) -> bool
+    post (out) => str_len(expected_token) > 0 || !out
+{
     if str_len(expected_token) == 0 { return false }
     if !str_starts_with(auth_header, "Bearer ") { return false }
     return ct_eq(str_slice(auth_header, 7, str_len(auth_header)), expected_token)
