@@ -40,7 +40,9 @@ pub fn http_resp_sec(status: i64, content_type: str, body: str) -> str {
 
 // NC exposes no peer address, so X-Client-IP is the only per-client identity. Any client
 // can forge it: without a trusted proxy in front, all callers share one bucket.
-pub fn aegis_client_id(raw_req: str, trust_client_ip: bool) -> str {
+pub fn aegis_client_id(raw_req: str, trust_client_ip: bool) -> str
+    post (out) => trust_client_ip || str_eq(out, "direct")
+{
     if !trust_client_ip { return "direct" }
     return http_parse_header(raw_req, "X-Client-IP").unwrap_or("direct")
 }
@@ -110,6 +112,7 @@ pub fn aegis_serve(g_in: AegisGateway, host: str, port: i64, max_reqs: i64, time
     let mut g: AegisGateway = g_in
     let listen_fd: i64 = tcp_listen_addr(host, port)
     if listen_fd < 0 { return Err("failed to bind TCP listener") }
+    defer tcp_close(listen_fd)
     let bound: i64 = tcp_listen_port(listen_fd)
     print(str_concat(str_concat("Aegis Edge Gateway v0.2.0 listening on http://", host), str_concat(":", i64_to_str(bound))))
     let mut served: i64 = 0
@@ -117,6 +120,7 @@ pub fn aegis_serve(g_in: AegisGateway, host: str, port: i64, max_reqs: i64, time
     while running {
         let cli_fd: i64 = tcp_accept_timeout(listen_fd, timeout_ms)
         if cli_fd >= 0 {
+            defer tcp_close(cli_fd)
             let _rc: i64 = http_set_sock_timeouts(cli_fd, timeout_ms, timeout_ms)
             let raw_req: str = reactor_recv_nb(cli_fd, 65536)
             if str_len(raw_req) > 0 {
@@ -125,10 +129,8 @@ pub fn aegis_serve(g_in: AegisGateway, host: str, port: i64, max_reqs: i64, time
                 let _wr: res[i64, str] = tcp_write_all_timeout(cli_fd, disp.response, timeout_ms)
                 served = served + 1
             }
-            tcp_close(cli_fd)
         }
         if max_reqs > 0 && served >= max_reqs { running = false }
     }
-    tcp_close(listen_fd)
     return Ok(served)
 }

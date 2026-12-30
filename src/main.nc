@@ -242,3 +242,60 @@ pub fn test_aegis_validated_port_boundaries() {
         Err(msg) => assert(!str_contains(msg, "secret-bad-port-sentinel")),
     }
 }
+
+pub fn test_aegis_restart_replay_and_tamper_detection() uses [FS.Read, FS.Write, Clock] {
+    let dir: str = str_concat("/tmp/aegis2_t12_", i64_to_str(clock_now_ns()))
+    let mut g: AegisGateway = aegis_open(dir).unwrap_or(aegis_empty(dir))
+    g = aegis_add_route(g, "/api", "127.0.0.1:8080", 20).unwrap_or(g)
+    g = aegis_add_route(g, "/api", "127.0.0.1:8081", 25).unwrap_or(g)
+    let adm: AdmissionOutcome = aegis_admit(g, "direct", "/api/v1", "Bearer tok", "tok")
+    assert(adm.allowed)
+    let lease: ConnLease = aegis_begin_lease(adm.upstream, adm.lease_id)
+    g = aegis_release_lease(adm.gw, lease, 200).unwrap_or(adm.gw)
+
+    let reopened: AegisGateway = aegis_open(dir).unwrap_or(aegis_empty(dir))
+    assert_str_eq(aegis_match_route(reopened, "/api/v1"), "127.0.0.1:8081")
+    assert(aegis_verify_on_disk(reopened).ok)
+
+    let wal_path: str = str_concat(dir, "/wal.aegis")
+    let raw: str = fs_read(wal_path).unwrap_or("")
+    assert(str_len(raw) > 0)
+    let tampered: str = str_concat(raw, "999|1700000000000|ACCESS|tampered|200|0000000000000000|deadbeefdeadbeef
+")
+    let _wr: res[i64, str] = fs_write(wal_path, tampered)
+    assert(aegis_open(dir).is_err())
+    assert(!aegis_verify_on_disk(reopened).ok)
+}
+
+pub fn test_aegis_fail_closed_empty_auth_token() uses [FS.Read, FS.Write, Clock] {
+    assert(!policy_verify_bearer("Bearer anything", ""))
+    let dir: str = str_concat("/tmp/aegis2_t13_", i64_to_str(clock_now_ns()))
+    let g: AegisGateway = aegis_open(dir).unwrap_or(aegis_empty(dir))
+    let r_metrics: HttpDispatchResult = aegis_http_dispatch(g, "GET /metrics HTTP/1.1
+Authorization: Bearer anything
+
+", "", false)
+    assert(str_contains(r_metrics.response, "401 Unauthorized"))
+    let r_admin: HttpDispatchResult = aegis_http_dispatch(g, "POST /admin/cmd HTTP/1.1
+Authorization: Bearer anything
+
+STATS", "", false)
+    assert(str_contains(r_admin.response, "401 Unauthorized"))
+}
+
+pub fn test_aegis_fake_clock_deterministic_edge_proof() uses [Clock] {
+    provide { FakeClock } {
+        let ts: i64 = clock_now_ms()
+        assert_eq(ts, 1700000000000)
+        let salt: bytes[16] = bytes_zero()
+        let k: secret[bytes[32]] = crypto_kdf(secret("edge-deterministic-key"), salt, 32)
+        let sig1: str = policy_sign_edge_proof(k, "acme", "/db/query", ts)
+        let sig2: str = policy_sign_edge_proof(k, "acme", "/db/query", 1700000000000)
+        assert_str_eq(sig1, sig2)
+        assert(policy_verify_edge_proof(k, "acme", "/db/query", ts, sig1))
+        assert_str_eq(aegis_client_id("GET /db HTTP/1.1
+X-Client-IP: 10.9.9.9
+
+", false), "direct")
+    }
+}
