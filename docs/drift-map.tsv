@@ -1,0 +1,6 @@
+# Code-to-Doc Drift Map (code_path<TAB>doc_path)
+# Checked via nomancry-inprod/.github/scripts/check-doc-drift.sh
+src/server.nc	README.md
+src/policy.nc	docs/decisions/ADR-001-append-only-access-wal.md
+src/merkle.nc	GLOSSARY.md
+src/aql.nc	GLOSSARY.md
