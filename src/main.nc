@@ -19,7 +19,12 @@ pub fn main() -> i64
     let cmd: str = args_get(1).unwrap_or("")
     let dir: str = cli_flag("--dir").unwrap_or("./aegis_data")
     let auth: str = cli_flag("--auth-token").unwrap_or("")
-    let port: i64 = parse_i64(cli_flag("--port").unwrap_or("7435"))
+    let port_res: res[ListenPort, str] = parse_listen_port(cli_flag("--port").unwrap_or("7435"))
+    let mut port: i64 = 7435
+    match port_res {
+        Ok(p) => { port = p.raw() }
+        Err(e) => { print(str_concat("error: invalid --port: ", e)) return 1 }
+    }
 
     let opened: res[AegisGateway, str] = aegis_open(dir)
     match opened {
@@ -203,4 +208,37 @@ pub fn test_aegis_rate_limit_ignores_untrusted_client_ip() uses [FS.Read, FS.Wri
     fresh = aegis_admit(fresh, "direct", "/a", "Bearer tok", "tok").gw
     assert(aegis_admit(fresh, "direct", "/a", "Bearer tok", "tok").status == 429)
     assert(aegis_admit(fresh, "direct", "/b", "Bearer tok", "tok").allowed)
+}
+
+pub fn test_aegis_validated_port_boundaries() {
+    let fixed: ListenPort = ListenPort(7435)
+    assert_eq(fixed.raw(), 7435)
+    match parse_listen_port("0") {
+        Ok(p) => assert_eq(p.raw(), 0),
+        Err(_) => assert(false),
+    }
+    match parse_listen_port("65535") {
+        Ok(p) => assert_eq(p.raw(), 65535),
+        Err(_) => assert(false),
+    }
+    match parse_listen_port("-1") {
+        Ok(_) => assert(false),
+        Err(_) => assert(true),
+    }
+    match parse_listen_port("65536") {
+        Ok(_) => assert(false),
+        Err(_) => assert(true),
+    }
+    match parse_listen_port("+7435") {
+        Ok(_) => assert(false),
+        Err(_) => assert(true),
+    }
+    match parse_listen_port(" 7435") {
+        Ok(_) => assert(false),
+        Err(_) => assert(true),
+    }
+    match parse_listen_port("secret-bad-port-sentinel") {
+        Ok(_) => assert(false),
+        Err(msg) => assert(!str_contains(msg, "secret-bad-port-sentinel")),
+    }
 }
