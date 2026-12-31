@@ -23,4 +23,4 @@ Keep the `ACCESS` WAL strictly **append-only and tamper-evident** (intentionally
 
 - **Positive:** Verified restart/replay, tamper detection, fail-closed guarantees, and deterministic `provide { FakeClock }` tests.
 - **Negative / Trade-offs:** Operators must archive/ship old WAL segments externally rather than relying on in-daemon compaction.
-- **Follow-up / Verification:** Verified on `nc v0.0.41` via `nc check`, `nc test`, and `nc build --release`.
+- **Follow-up / Verification:** Verified on `nc v0.0.44` via `nc check`, `nc test`, and `nc build --release`.
